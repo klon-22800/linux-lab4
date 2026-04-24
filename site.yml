@@ -1,0 +1,105 @@
+---
+- name: Deploy lab4 service
+  hosts: lab4
+  become: true
+
+  vars:
+    student_lastname: "Saydashev"
+    service_dir: /opt/lab4-service
+    service_html_dir: /opt/lab4-service/html
+    service_port: 8000
+
+  tasks:
+    - name: Install required packages
+      apt:
+        name:
+          - git
+          - curl
+          - python3
+          - python3-venv
+        state: present
+        update_cache: true
+
+    - name: Create service directory
+      file:
+        path: "{{ service_dir }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+
+    - name: Create html directory
+      file:
+        path: "{{ service_html_dir }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: "0755"
+
+    - name: Deploy index.html
+      copy:
+        dest: "{{ service_html_dir }}/index.html"
+        owner: www-data
+        group: www-data
+        mode: "0644"
+        content: |
+          <h1>{{ student_lastname }}</h1>
+
+    - name: Deploy service.sh
+      copy:
+        dest: "{{ service_dir }}/service.sh"
+        owner: www-data
+        group: www-data
+        mode: "0755"
+        content: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+
+          cd /opt/lab4-service/html
+          exec python3 -m http.server {{ service_port }}
+
+    - name: Deploy systemd unit
+      copy:
+        dest: /etc/systemd/system/lab4-service.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Lab4 HTTP Service
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=www-data
+          WorkingDirectory=/opt/lab4-service
+          ExecStart=/opt/lab4-service/service.sh
+          Restart=always
+          RestartSec=3
+
+          [Install]
+          WantedBy=multi-user.target
+      notify:
+        - Reload systemd
+        - Restart lab4 service
+
+    - name: Enable and start lab4 service
+      systemd:
+        name: lab4-service
+        enabled: true
+        state: started
+
+    - name: Healthcheck HTTP 200
+      uri:
+        url: "http://127.0.0.1:8000"
+        status_code: 200
+
+  handlers:
+    - name: Reload systemd
+      systemd:
+        daemon_reload: true
+
+    - name: Restart lab4 service
+      systemd:
+        name: lab4-service
+        state: restarted
